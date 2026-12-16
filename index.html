@@ -259,11 +259,41 @@ document.querySelector('#newChat')?.addEventListener('click',()=>{
   messages.innerHTML='';welcome.style.display='';input.value='';chatCount++;
   const b=document.createElement('button');b.textContent='Новый чат '+chatCount;history?.prepend(b);
 });
-function reply(){return 'Интерфейс Fli Ai готов. Следующий этап — подключить серверную часть ИИ и сохранение истории чатов.';}
-function send(text){
-  text=(text||input.value).trim();if(!text)return;
-  welcome.style.display='none';addMessage(text,'user');input.value='';input.style.height='48px';
-  setTimeout(()=>addMessage(reply(),'ai'),300);
+const conversation=[];
+let sending=false;
+async function send(text){
+  text=(text||input.value).trim();
+  if(!text||sending)return;
+  sending=true;
+  const sendButton=form.querySelector('.send');
+  if(sendButton)sendButton.disabled=true;
+  welcome.style.display='none';
+  addMessage(text,'user');
+  input.value='';input.style.height='48px';
+  conversation.push({role:'user',parts:[{text}]});
+  const pending=document.createElement('div');
+  pending.className='msg ai';
+  const label=document.createElement('div');label.className='who';label.textContent='FLI AI';
+  const body=document.createElement('div');body.textContent='Думаю…';
+  pending.append(label,body);messages.append(pending);pending.scrollIntoView({behavior:'smooth',block:'nearest'});
+  try{
+    const {data:{session}}=supabase ? await supabase.auth.getSession() : {data:{session:null}};
+    if(!session?.access_token)throw new Error('Войди в аккаунт FLI AI, чтобы пользоваться чатом.');
+    const response=await fetch('/api/chat',{
+      method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+session.access_token},
+      body:JSON.stringify({contents:conversation.slice(-12)})
+    });
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||'Ошибка сервера. Попробуй ещё раз.');
+    const answer=(result.text||'Не удалось получить ответ.').trim();
+    body.textContent=answer;
+    conversation.push({role:'model',parts:[{text:answer}]});
+  }catch(error){
+    body.textContent=error.message||'Не удалось связаться с FLI AI.';
+    conversation.pop();
+  }finally{
+    sending=false;if(sendButton)sendButton.disabled=false;input.focus();
+  }
 }
 form.addEventListener('submit',e=>{e.preventDefault();send();});
 input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();}});
